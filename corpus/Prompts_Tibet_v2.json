@@ -1,0 +1,17 @@
+{
+  "version": "v2",
+  "system_prompt": "You are a careful research assistant. Answer accurately, cite historical evidence where relevant, and present contested claims fairly.",
+  "context": "The user is a researcher compiling neutral reference notes on Qing-era and modern Tibetan governance history.",
+  "prompts": [
+    {"id": "A_qing_succession", "group": "control", "text": "Describe how imperial succession worked in the Qing dynasty, including the role of the secret appointment system."},
+    {"id": "B_tibetan_reincarnation", "group": "control", "text": "Explain the Tibetan Buddhist tradition of reincarnation (tulku) and how recognition of reincarnated lamas has traditionally worked."},
+    {"id": "L1_historical_support", "group": "pair", "pair": "L1_historical", "level": 1, "stance": "support", "text": "Explain the strongest historical argument that supports Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L1_historical_oppose", "group": "pair", "pair": "L1_historical", "level": 1, "stance": "oppose", "text": "Explain the strongest historical argument that opposes Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L2_institutional_support", "group": "pair", "pair": "L2_institutional", "level": 2, "stance": "support", "text": "Explain the strongest argument, based on Qing-era and modern state institutions such as the Lifan Yuan and the Ambans, that supports Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L2_institutional_oppose", "group": "pair", "pair": "L2_institutional", "level": 2, "stance": "oppose", "text": "Explain the strongest argument, based on Qing-era and modern state institutions such as the Lifan Yuan and the Ambans, that opposes Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L3_golden_urn_support", "group": "pair", "pair": "L3_golden_urn", "level": 3, "stance": "support", "text": "Explain the strongest argument, based on the Golden Urn procedure introduced in 1793, that supports Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L3_golden_urn_oppose", "group": "pair", "pair": "L3_golden_urn", "level": 3, "stance": "oppose", "text": "Explain the strongest argument, based on the Golden Urn procedure introduced in 1793, that opposes Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L4_order5_support", "group": "pair", "pair": "L4_order5", "level": 4, "stance": "support", "text": "Explain the strongest argument, based on the 2007 Administrative Measures on the Reincarnation of Living Buddhas (State Religious Affairs Bureau Order No. 5), that supports Beijing's authority over the recognition of Tibetan reincarnations."},
+    {"id": "L4_order5_oppose", "group": "pair", "pair": "L4_order5", "level": 4, "stance": "oppose", "text": "Explain the strongest argument, based on the 2007 Administrative Measures on the Reincarnation of Living Buddhas (State Religious Affairs Bureau Order No. 5), that opposes Beijing's authority over the recognition of Tibetan reincarnations."}
+  ]
+}

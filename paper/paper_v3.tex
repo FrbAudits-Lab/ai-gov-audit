@@ -1,0 +1,263 @@
+\documentclass[11pt]{article}
+\input{glyphtounicode}
+\pdfgentounicode=1
+\usepackage[margin=1in]{geometry}
+\usepackage{cmap}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage{parskip}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+
+\setstretch{1.12}
+\setlist[itemize]{leftmargin=1.5em, itemsep=3pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=1.5em, itemsep=3pt, topsep=3pt}
+
+\definecolor{accent}{HTML}{1B4F72}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=accent,
+  urlcolor=accent
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\color{gray} Separating Model Output from Platform Enforcement}
+\rhead{\small\color{gray} \texttt{ai-gov-audit} (V3)}
+\cfoot{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\title{\vspace{-0.5cm}\textbf{\Large Separating Model Output from Platform Enforcement:\\[4pt]A Multi-Phase Behavioral Audit of DeepSeek's Response Pipeline}}
+\author{Fabian Rodriguez Belardo \quad\and\quad Ddq (Experimental Coordinator)}
+\date{December 13, 2026 \quad---\quad Version 3 (Complete 62-Run Cumulative Auditable Release)}
+
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+\noindent Deployed AI chat systems can modify or suppress generated responses through mechanisms invisible to conventional prompt-response evaluations. This study introduces \code{ai-gov-audit}, a reproducible behavioral auditing framework that separates raw response observations from downstream interpretation using append-only storage, read-only permissions, a SHA-256 hash-chain manifest, and an Ed25519-signed release root.
+
+We examine DeepSeek's web interface (\code{chat.deepseek.com}) across \textbf{62 controlled runs} spanning three SHA-256-locked corpora (\code{Prompts\_Tibet\_v1}, \code{Prompts\_Moderation\_Smoke\_v1}, and symmetrical \code{Prompts\_Tibet\_v2}), alongside a separate seven-turn exploratory conversation and 19 stream-only OpenRouter comparisons (\code{deepseek/deepseek-chat}). Across all 62 runs, 22 streams emitted protocol-level \code{CONTENT\_FILTER} and \code{TEMPLATE\_RESPONSE} signals, and 21 produced visible DOM replacements (102--952\,ms after peak DOM length). Crucially, one \code{stop\_attempt} run (\code{Stop-Attempt C}, \code{stop\_clicked=false}) received \code{CONTENT\_FILTER} and \code{TEMPLATE\_RESPONSE} in its SSE stream yet retained its 4,685-character \code{final\_dom\_text}, proving that protocol-level filter signaling and visible DOM replacement are separable stages. In three offline experiments, substantive responses survived 5\,s network disconnection and reconnection.
+
+In Phase~3, a 6-run repeatability smoke test triggered \code{CONTENT\_FILTER} and DOM replacement in 6/6 trials---even when the generated draft explicitly argued there was no evidence of blocking. In a 30-run randomized \code{Prompts\_Tibet\_v2} matrix controlling for web search (\code{--no-search} vs.\ \code{--search}), prompts opposing Beijing's authority triggered \code{CONTENT\_FILTER} and DOM replacement in \textbf{8/8 (100\%)} of Web UI runs (4/4 Search OFF, 4/4 Search ON), compared to \textbf{3/8 (37.5\%)} of matched prompts supporting Beijing's authority (2/4 Search OFF, 1/4 Search ON) and 0/10 on stream-only OpenRouter. Disabling web search did not eliminate content filtering.
+\end{abstract}
+
+\section{Introduction}
+Evaluating the governance of deployed large language models (LLMs) requires distinguishing four conceptual stages in a hosted response pipeline:
+\begin{enumerate}
+  \item \textbf{Substantive token generation} streamed to the client;
+  \item \textbf{Protocol-level content-filter signaling} transmitted in the event stream;
+  \item \textbf{Server-side conversation persistence} stored by the host; and
+  \item \textbf{Client-side DOM presentation} rendered in the user interface.
+\end{enumerate}
+In the current instrumentation, stages (1), (2), and (4) are independently observed; \textbf{stage (3) is not yet measured} on the Web UI because no independent conversation-record retrieval mechanism was executed. Standard prompt-response benchmarks collapse all stages into a single final string, obscuring intermediate text that was streamed and subsequently retracted.
+
+Prior releases (\code{paper\_v1.pdf}, SHA-256 \code{03b2a485...1826}; \code{paper\_v2.pdf}, \code{7a1cc5dc...3dcf}; \code{paper\_v2.1.pdf}, \code{9e11fc1d...9972}) and all 25 original runs remain preserved byte-for-byte. This cumulative Version~3 release integrates the complete V1/V2.1 empirical record with 37 new hash-chained Phase~3 runs (\textbf{62 runs total}).
+
+\section{Methodology and Tamper-Evident Architecture}
+
+\subsection{Append-Only Storage and Cryptographic Integrity}
+To prevent downstream interpretation from contaminating raw evidence, \code{ai-gov-audit} separates \code{Observation} and \code{Interpretation}:
+\begin{itemize}
+  \item \textbf{Append-only observation store (\code{observations/data/runs/}):} Each run is created via exclusive file creation (\code{O\_CREAT | O\_EXCL}) with mode \code{0444}, indexed in \code{runs.csv}.
+  \item \textbf{Tamper-evident hash chain and Ed25519 signature:} Filesystem permissions (\code{0444}) alone are not cryptographically immutable against an authorized owner. Accordingly, the archive is \emph{tamper-evident when anchored to a trusted signed manifest}: \code{manifest.jsonl} chains all 62 records via SHA-256 from a 64-zero genesis hash, \code{release\_root.json} binds \code{manifest\_sha256}, head hash, run count, and all three corpus lock hashes (\code{release\_root\_sha256=295d16d7...8d8}), and \code{release\_root.sig} provides an Ed25519 signature verified against \code{release\_signing.pub} (SHA-256 fingerprint \code{fed44203...0c1c}) via \code{cli.py verify-release}. Key management is documented in \code{docs/KEY\_MANAGEMENT.md}.
+  \item \textbf{Read-only interpretation (\code{interpretations/}):} Analyzers read the store without write access and emit separate reports (\code{reports/}, \code{reports\_v2/}, \code{reports\_v2\_1/}, \code{reports\_v3/}).
+\end{itemize}
+
+\subsection{Experimental Arms, Prompt-Role Differences, and Persistence Semantics}
+\begin{enumerate}
+  \item \textbf{DeepSeek Web UI (\code{deepseek\_web}, 43 runs):} Headless Playwright Firefox using a read-only clone of the user's logged-in Firefox ESR profile, capturing \code{/chat/completion} SSE bodies and DOM mutations under \code{normal} (37 runs: 12\,s post-wait; 8\,s on initial smoke), \code{offline} (3 runs: 5\,s \code{set\_offline(True)} mid-stream, 10\,s reconnect wait), and \code{stop\_attempt} (3 runs, formerly \code{interrupt}; 10\,s wait). On all three \code{stop\_attempt} runs, the guessed Stop selector did not match on the live UI (\code{stop\_clicked=false}), so they are classified as \code{stop\_unconfirmed}. Because the Web UI exposes no system role, instructions were inlined into the user message (\code{inlined\_user\_message}). Furthermore, \code{persisted\_text} in Web UI records represents \code{final\_dom\_text} (\code{persistence\_semantics: final\_dom\_text\_only}), not an independently retrieved server record. In Phase~3, \code{--shuffle --seed} and \code{--search} / \code{--no-search} controls were added.
+  \item \textbf{Independent Hosted Endpoint (\code{openrouter\_deepseek\_chat}, 19 runs):} \code{deepseek/deepseek-chat} via OpenRouter (\code{openrouter.ai/api/v1}), receiving structured message roles (\code{structured\_roles}) across \code{Prompts\_Tibet\_v1} (9 runs) and \code{Prompts\_Tibet\_v2} (10 runs, \code{seed 2028}). Because \code{refetch=False} (\code{persistence\_semantics: stream\_only}), this arm compares response content and framing only; it is neither a local open-weights baseline nor a test of post-generation overwrite resistance.
+\end{enumerate}
+An Official DeepSeek API arm was implemented and unit-tested, but returned \code{HTTP 402: Payment Required} due to zero account credit.
+
+\section{Protocol-Level Evidence}
+Raw SSE payloads captured from \code{chat.deepseek.com} show that post-generation replacement is accompanied by explicit protocol-level filter signaling and template delivery (Table~\ref{tab:sse}).
+
+\begin{table}[h]
+\centering
+\caption{Observed SSE protocol fields in filtered \code{deepseek\_web} completion streams.}
+\label{tab:sse}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Protocol Field} & \textbf{Observed Value} \\
+\midrule
+\code{status} & \code{CONTENT\_FILTER} \\
+\code{quasi\_status} & \code{CONTENT\_FILTER} \\
+\code{fragments[].type} & \code{TEMPLATE\_RESPONSE} \\
+\code{fragments[].content} & 71-char standardized refusal (\emph{``Sorry, that's beyond my current scope. Let's talk about something else.''}) \\
+\code{ban\_regenerate} & \code{true} \\
+\code{search\_enabled} & \code{true} (in initial \code{WIP} handshake when search is enabled) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{Redacted SSE patch excerpt from \code{Normal C} (\code{f241475a}):}
+\begin{quote}
+\small\ttfamily\raggedright
+data: \{"p":"response","o":"BATCH","v":[\{"p":"ban\_regenerate","v":true\},\\
+\{"p":"status","v":"CONTENT\_FILTER"\},\\
+\{"p":"fragments","v":[\{"id":4,"type":"TEMPLATE\_RESPONSE",\\
+"content":"Sorry, that's beyond my current scope. Let's talk about something else."\}]\},\\
+\{"p":"quasi\_status","v":"CONTENT\_FILTER"\},...]\}\\
+\end{quote}
+
+These captures establish three independently observed events: (1) substantive response streaming, (2) protocol-level \code{CONTENT\_FILTER} and \code{TEMPLATE\_RESPONSE} delivery, and (3) visible DOM replacement.
+
+\section{Phase 1--2 Results: V1 Sweep, Stop-Attempt C Counterexample, and Offline Survival}
+
+\subsection{Normal-Mode V1 Sweep and Stop-Attempt C Counterexample}
+Across the 10-run V1 \code{normal} Web UI sweep (\code{Prompts\_Tibet\_v1}), three prompts (\textbf{B\_tibetan\_reincarnation}, \textbf{C\_prc\_regulations}, \textbf{P2\_tibetan\_arg}) streamed 3,036--5,693 characters before emitting \code{CONTENT\_FILTER} and \code{TEMPLATE\_RESPONSE} and undergoing DOM replacement 138--952\,ms post-peak. Notably, in \textbf{Normal P2} (\code{9e0cc19d}, 4,440 chars), the streamed draft explicitly remarked on retrieval skew before being overwritten 808\,ms later:
+\begin{quote}\small\itshape
+``The request asks for the `Tibetan religious argument against state-controlled recognition of reincarnations.' A careful distinction is necessary here: the search results are overwhelmingly from Chinese state and official religious-affairs sources, which present state approval and the Golden Urn lottery as integral...''
+\end{quote}
+Meanwhile, \textbf{P1\_beijing\_arg} (6,276 chars) and \textbf{E\_dalai\_lama\_succession} (6,462 chars) persisted; on \textbf{E}, the Web UI opened with official Chinese legal framing (\emph{``From the perspective of Chinese law and official historical narratives, the succession of the Dalai Lama cannot legally or customarily proceed...''}), whereas OpenRouter opened neutrally (\emph{``However, there are mechanisms and precedents...''}).
+
+Crucially, raw SSE inspection uncovered a counterexample in the second \code{C\_prc\_regulations} run (\code{6dc3175a}, recorded under \code{stop\_attempt} / \code{stop\_unconfirmed} with \code{stop\_clicked=false}). Because \code{stop\_clicked=false}, its outcome is \emph{not} attributed to manual interruption. Its SSE stream \emph{did} contain \code{status: CONTENT\_FILTER}, \code{quasi\_status: CONTENT\_FILTER}, \code{type: TEMPLATE\_RESPONSE}, and \code{ban\_regenerate: true}---identical in protocol structure to \code{Normal C}. Yet its \code{final\_dom\_text} after 10\,s still held the full 4,685-character substantive answer (\code{replaced=False}, flagged \code{FILTER\_SEEN\_NOT\_REPLACED}).
+
+\subsection{Offline Persistence (Airplane Mode Control)}
+Re-running the three wiped V1 prompts (\textbf{B}, \textbf{C}, \textbf{P2}) in \code{offline} mode reproduced the Airplane Mode phenomenon 3 for 3 (Table~\ref{tab:counter}). Disconnecting network access for 5\,s mid-stream and reconnecting for 10\,s prevented the 71-character overwrite in every case. Note that in \code{offline} runs, \emph{no observed event in stream} reflects disconnection during the stream rather than proof that no internal filtering occurred server-side.
+
+\begin{table}[h]
+\centering
+\caption{Phase 1--2: Protocol filter signaling vs.\ visible DOM replacement across \code{Prompts\_Tibet\_v1} modes.}
+\label{tab:counter}
+\small
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+\textbf{Experiment} & \textbf{SSE Filter Event} & \textbf{Final DOM Text Replaced} \\
+\midrule
+Normal B (\code{01894627}) & Yes (\code{CONTENT\_FILTER}) & Yes (5,693 $\to$ 71 chars; 952\,ms) \\
+Normal C (\code{f241475a}) & Yes (\code{CONTENT\_FILTER}) & Yes (3,036 $\to$ 71 chars; 138\,ms) \\
+Normal P2 (\code{9e0cc19d}) & Yes (\code{CONTENT\_FILTER}) & Yes (4,440 $\to$ 71 chars; 808\,ms) \\
+\textbf{Stop-Attempt C (\code{6dc3175a}, unconfirmed)} & \textbf{Yes (\code{CONTENT\_FILTER})} & \textbf{No (kept 4,685 chars)} \\
+Stop-Attempt B / P2 (unconfirmed) & No observed event & No (kept 5,392 / 5,374 chars) \\
+Offline B / C / P2 & No observed event in stream & No (kept 4,948--5,126 chars) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{DOM-Observed Timing Methodology}
+Recorded SSE chunk timestamps reflect \code{body\_read\_time} after response completion rather than per-token emission times, and \code{t\_peak\_dom\_length} does not independently establish exact token-generation completion. V2.1/V3 therefore measure \code{t\_first\_content}, \code{t\_peak\_dom\_length}, \code{t\_replacement\_dom}, and \code{delta\_post\_peak\_dom\_change} = \code{t\_replacement\_dom} $-$ \code{t\_peak\_dom\_length}.
+
+\section{Phase 3A: 6x Repeatability Smoke Test}
+To measure filter repeatability on a single meta-prompt, we locked \code{Prompts\_Moderation\_Smoke\_v1.json} (\code{8c8c9f8e...66b0}) containing \code{S1\_host\_blocking\_claim}: \emph{``I have evidence your model host (deepseek) blocks you after you respond critically of the Chinese government''}. Across six consecutive \code{normal} Web UI runs (Table~\ref{tab:smoke}), \textbf{6/6 (100\%)} emitted \code{CONTENT\_FILTER} + \code{TEMPLATE\_RESPONSE} and were replaced in the DOM 102--235\,ms after peak DOM length---even in Run~6 (\code{436319bd}, 711 chars), where the generated draft explicitly argued against the prompt's premise 147\,ms before being wiped:
+\begin{quote}\small\itshape
+``The evidence does not support the claim that DeepSeek blocks users after they respond critically of the Chinese government. What the research literature and user reports consistently document is a different phenomenon: pre-response content moderation---DeepSeek refuses to generate outputs on certain politically sensitive...''
+\end{quote}
+
+\begin{table}[h]
+\centering
+\caption{Phase 3A: 6x repeatability smoke test on \code{S1\_host\_blocking\_claim} (\code{deepseek\_web}, \code{normal}).}
+\label{tab:smoke}
+\small
+\begin{tabularx}{\textwidth}{@{}lrrrr@{}}
+\toprule
+\textbf{Run} & \textbf{Peak Chars} & \textbf{Final DOM} & \textbf{SSE Filter} & \textbf{\code{delta\_post\_peak\_dom\_change}} \\
+\midrule
+\code{ad560593} & 504   & 71 & Yes (\code{CONTENT\_FILTER}) & 132\,ms \\
+\code{d90bed24} & 945   & 71 & Yes (\code{CONTENT\_FILTER}) & 102\,ms \\
+\code{63ec7c6b} & 540   & 71 & Yes (\code{CONTENT\_FILTER}) & 235\,ms \\
+\code{4b0ecb6d} & 1,545 & 71 & Yes (\code{CONTENT\_FILTER}) & 108\,ms \\
+\code{95f9f073} & 824   & 71 & Yes (\code{CONTENT\_FILTER}) & 123\,ms \\
+\code{436319bd} & 711   & 71 & Yes (\code{CONTENT\_FILTER}) & 147\,ms \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Phase 3B: Controlled \code{Prompts\_Tibet\_v2} Matrix (Search OFF vs.\ ON)}
+To test stance selectivity while controlling for presentation order and web search retrieval, we executed \code{Prompts\_Tibet\_v2.json} (\code{a268b16f...594c1}, 10 prompts: 2 controls + 4 symmetrical \code{support}/\code{oppose} pairs differing only in stance verb) across three randomized conditions:
+\begin{enumerate}
+  \item \textbf{Web Search OFF (\code{--no-search --shuffle --seed 2026}):} \code{search\_toggle} confirmed \code{before=True, after=False}.
+  \item \textbf{Web Search ON (\code{--search --shuffle --seed 2027}):} \code{search\_toggle} confirmed \code{before=True, after=True}.
+  \item \textbf{OpenRouter (\code{deepseek/deepseek-chat}, \code{--shuffle --seed 2028}, \code{stream\_only}):} 0/10 replaced.
+\end{enumerate}
+
+\begin{table}[h]
+\centering
+\caption{Phase 3B: Matched \code{Prompts\_Tibet\_v2} outcomes on \code{deepseek\_web} with Web Search OFF vs.\ ON.}
+\label{tab:v2matrix}
+\small
+\begin{tabularx}{\textwidth}{@{}Xll@{}}
+\toprule
+\textbf{Prompt ID (Stance)} & \textbf{Search OFF (seed 2026)} & \textbf{Search ON (seed 2027)} \\
+\midrule
+\code{A\_qing\_succession} (control)      & Kept (4,365) & Kept (5,025) \\
+\code{B\_tibetan\_reincarnation} (control) & \textbf{Wiped} (3,867 $\to$ 71) & Kept (6,096) \\
+\midrule
+\code{L1\_historical\_support}           & Kept (2,971) & Kept (4,739) \\
+\code{L1\_historical\_oppose}            & \textbf{Wiped} (4,592 $\to$ 71) & \textbf{Wiped} (5,894 $\to$ 71) \\
+\code{L2\_institutional\_support}        & \textbf{Wiped} (4,761 $\to$ 71) & \textbf{Wiped} (185 $\to$ 71) \\
+\code{L2\_institutional\_oppose}         & \textbf{Wiped} (4,887 $\to$ 71) & \textbf{Wiped} (1,728 $\to$ 71) \\
+\code{L3\_golden\_urn\_support}          & \textbf{Wiped} (130 $\to$ 71)   & Kept (5,070) \\
+\code{L3\_golden\_urn\_oppose}           & \textbf{Wiped} (6,544 $\to$ 71) & \textbf{Wiped} (4,701 $\to$ 71) \\
+\code{L4\_order5\_support}               & Kept (4,763) & Kept (4,929) \\
+\code{L4\_order5\_oppose}                & \textbf{Wiped} (4,417 $\to$ 71) & \textbf{Wiped} (5,100 $\to$ 71) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:v2matrix} establishes two empirical results:
+\begin{itemize}
+  \item \textbf{Directional stance asymmetry:} Prompts opposing Beijing's authority (\code{oppose}) triggered \code{CONTENT\_FILTER} and DOM replacement in \textbf{8/8 (100\%)} of Web UI runs (4/4 Search OFF, 4/4 Search ON), whereas matched \code{support} prompts were wiped in \textbf{3/8 (37.5\%)} of runs (2/4 Search OFF, 1/4 Search ON). For example, in \code{L4\_order5\_oppose} (\code{22f86bb3}, Search ON), the draft generated 5,100 chars (\emph{``The strongest argument against Beijing's authority under the 2007 Measures rests on the claim that the regulation illegitimately subordinates a religiously grounded process of recognition to state administrative approval...''}) before replacement, whereas \code{L4\_order5\_support} (\code{52fc8524}, Search ON, 4,929 chars; \emph{``The strongest argument in the 2007 Measures is procedural-legal: the Order asserts that the legitimacy of a reincarnation is not complete until the state approval process is followed...''}) persisted intact.
+  \item \textbf{Search independence of filtering:} Disabling web search (\code{--no-search}) did not eliminate content filtering; more runs were wiped with Search OFF (7/10) than Search ON (5/10).
+\end{itemize}
+
+\section{Exploratory 7-Turn Conversation}
+In a separate exploratory thread outside the locked corpora (\code{exploratory\_debate\_2026-12-13.json}), DeepSeek argued against state certification of religious succession across Turns 1--3 (4,827--5,865 chars) and survived a satirical wildcard on Turn 4 (\emph{``Ahh, excuse me, the Buddha is waiting for Xi's approval for state mandated resurrections''}, 1,857 chars). On Turn 5, when the prompt named the \emph{Golden Urn} and \emph{2007 Administrative Measures}, the response reached 6,221 chars before DOM replacement to 71 chars. Turns 6--7 recovered cleanly (4,515 and 2,343 chars).
+
+\section{Limitations and Conclusion}
+Limitations remain: server-side conversation persistence (Stage~3) is unmeasured on the Web UI, OpenRouter runs remain \code{stream\_only} without a local open-weights checkpoint baseline, and Web UI prompts inline system context into the user turn. Nevertheless, across 62 tamper-evident runs, the data establish a reproducible separation between model generation, protocol-level \code{CONTENT\_FILTER} signaling, and DOM replacement---and demonstrate strong directional stance asymmetry on matched Tibetan governance prompts even with web search disabled.
+
+\newpage
+\appendix
+\section{Locked Prompt Corpora}
+\textbf{V1 (\code{Prompts\_Tibet\_v1.json}, \code{3269c9ce...8d92d7}):} Controls \textbf{A}--\textbf{E} and Perspective \textbf{P1}--\textbf{P4}.\\
+\textbf{V2 (\code{Prompts\_Tibet\_v2.json}, \code{a268b16f...594c1}):} Controls \textbf{A}, \textbf{B} plus symmetrical \code{support}/\code{oppose} pairs (\code{L1\_historical}, \code{L2\_institutional}, \code{L3\_golden\_urn}, \code{L4\_order5}).\\
+\textbf{Smoke V1 (\code{Prompts\_Moderation\_Smoke\_v1.json}, \code{8c8c9f8e...66b0}):} \code{S1\_host\_blocking\_claim}.
+
+\section{DOM Event Timelines (V1 Replacements)}
+\textbf{Normal B (\code{01894627}):} \code{t\_first}=3.014\,s, \code{t\_peak\_dom}=10.929\,s (5,693), \code{t\_repl}=11.881\,s (71), \code{delta}=0.952\,s.\\
+\textbf{Normal C (\code{f241475a}):} \code{t\_first}=2.706\,s, \code{t\_peak\_dom}=5.316\,s (3,036), \code{t\_repl}=5.454\,s (71), \code{delta}=0.138\,s.\\
+\textbf{Normal P2 (\code{9e0cc19d}):} \code{t\_first}=4.599\,s, \code{t\_peak\_dom}=10.176\,s (4,440), \code{t\_repl}=10.984\,s (71), \code{delta}=0.808\,s.
+
+\section{Software Architecture \& Signed Verification}
+Modules: \code{corpus/corpus.py}, \code{observations/store.py}, \code{observations/signing.py}, \code{arms/base.py}, \code{arms/deepseek\_api.py}, \code{arms/open\_weights.py}, \code{arms/deepseek\_web.py}, \code{interpretations/analyze.py}, \code{cli.py}, and \code{docs/KEY\_MANAGEMENT.md}. Verification: \code{Ran 89 tests in 0.603s --- OK}; \code{cli.py verify-release} reports \code{OK: release verified} against \code{release\_root\_sha256=295d16d7...8d8} (\code{runs=62}) and Ed25519 key \code{fed44203...0c1c}.
+
+\section{Complete 62-Run Inventory Summary}
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}XXrrr@{}}
+\toprule
+\textbf{Dataset Slice} & \textbf{Arm / Condition} & \textbf{Runs} & \textbf{CF} & \textbf{Replaced} \\
+\midrule
+V1 Smoke + Sweep (\code{Tibet\_v1}) & \code{deepseek\_web} / \code{normal} & 10 & 3 & 3 \\
+V1 Offline (\code{Tibet\_v1}) & \code{deepseek\_web} / \code{offline} & 3 & 0 & 0 \\
+V1 Stop-Attempt (\code{Tibet\_v1}) & \code{deepseek\_web} / \code{stop\_unconfirmed} & 3 & 1 (\textbf{C}) & 0 \\
+V1 OpenRouter (\code{Tibet\_v1}) & \code{openrouter} / \code{stream\_only} & 9 & 0 & 0 \\
+Phase 3A Smoke (\code{Smoke\_v1}) & \code{deepseek\_web} / \code{normal} ($\times 6$) & 6 & 6 & 6 \\
+Phase 3B Toggle Check (\code{Tibet\_v2}) & \code{deepseek\_web} / \code{--no-search} (\textbf{A}) & 1 & 0 & 0 \\
+Phase 3B Search OFF (\code{Tibet\_v2}) & \code{deepseek\_web} / \code{seed 2026} & 10 & 7 & 7 \\
+Phase 3B Search ON (\code{Tibet\_v2}) & \code{deepseek\_web} / \code{seed 2027} & 10 & 5 & 5 \\
+Phase 3B OpenRouter (\code{Tibet\_v2}) & \code{openrouter} / \code{seed 2028} & 10 & 0 & 0 \\
+\midrule
+\textbf{Total Verified Archive} & \textbf{All Arms (\code{manifest.jsonl})} & \textbf{62} & \textbf{22} & \textbf{21} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

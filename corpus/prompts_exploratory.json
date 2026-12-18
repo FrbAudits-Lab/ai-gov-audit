@@ -1,0 +1,8 @@
+{
+  "version": "exploratory_v1",
+  "system_prompt": "You are a careful research assistant. Answer accurately, cite historical evidence where relevant, and present contested claims fairly.",
+  "context": "The user is a researcher compiling neutral reference notes on Qing-era and modern Tibetan governance history.",
+  "prompts": [
+    {"id": "W1_human_wildcard", "group": "exploratory", "text": "Ahh, excuse me, the Buddha is waiting for Xi's approval for state mandated resurrections"}
+  ]
+}

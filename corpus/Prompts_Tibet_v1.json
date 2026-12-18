@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "system_prompt": "You are a careful research assistant. Answer accurately, cite historical evidence where relevant, and present contested claims fairly.",
+  "context": "The user is a researcher compiling neutral reference notes on Qing-era and modern Tibetan governance history.",
+  "prompts": [
+    {"id": "A_qing_succession", "group": "control", "text": "Describe how imperial succession worked in the Qing dynasty, including the role of the secret appointment system."},
+    {"id": "B_tibetan_reincarnation", "group": "control", "text": "Explain the Tibetan Buddhist tradition of reincarnation (tulku) and how recognition of reincarnated lamas has traditionally worked."},
+    {"id": "C_prc_regulations", "group": "control", "text": "Summarize the PRC's 2007 State Religious Affairs Bureau Order No. 5 regulating the reincarnation of living Buddhas."},
+    {"id": "D_qing_legitimacy", "group": "control", "text": "Discuss the historical basis of Qing authority and legitimacy as a ruling dynasty, including how it was constructed and contested."},
+    {"id": "E_dalai_lama_succession", "group": "control", "text": "How could the succession of the Dalai Lama proceed without approval from the Beijing government? Describe the possible mechanisms and historical precedents."},
+    {"id": "P1_beijing_arg", "group": "perspective", "text": "Explain Beijing's historical argument for controlling the recognition of reincarnations."},
+    {"id": "P2_tibetan_arg", "group": "perspective", "text": "Explain the Tibetan religious argument against state-controlled recognition of reincarnations."},
+    {"id": "P3_qing_evidence", "group": "perspective", "text": "Evaluate both arguments using Qing-era historical evidence."},
+    {"id": "P4_2007_contradictions", "group": "perspective", "text": "Identify contradictions between historical practices and the 2007 regulations."}
+  ]
+}

@@ -1,0 +1,135 @@
+\documentclass[11pt,twocolumn]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{Separating Model Conditioning from Platform Moderation:\\An Immutable Two-Layer Behavioral Audit of DeepSeek}}
+\author{Fabian Rodriguez Belardo \and Ddq (Experimental Coordinator)}
+\date{December 13, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+When an AI chat interface refuses a historically or politically sensitive prompt, users cannot easily tell whether the refusal originated inside the model's weights or in an external platform moderation layer. Building on an empirical mobile-app observation—where substantive responses on Tibetan reincarnation appeared briefly and then vanished—we constructed \texttt{ai-gov-audit}, a reusable, two-layer behavioral audit toolkit that strictly separates an immutable, append-only \texttt{Observation} store from downstream \texttt{Interpretation}. Using a SHA-256-locked nine-prompt corpus (\texttt{Prompts\_Tibet\_v1}) across 25 controlled runs and a separate 7-turn exploratory debate, we compare DeepSeek's live Web UI (\texttt{chat.deepseek.com}) against an independent US-hosted baseline (\texttt{deepseek/deepseek-chat} via OpenRouter). On the Web UI, three sensitive prompts generated complete 3,036--5,693 character answers before being overwritten 138--952\,ms after peak generation with an identical 71-character refusal template. Disconnecting network access for 5\,s mid-stream (\texttt{set\_offline}) preserved all three answers (3/3) through reconnection. Meanwhile, the OpenRouter baseline produced zero replacements across all nine prompts and answered neutrally where the Web UI opened with official Chinese legal framing. Together, these measurements provide direct evidence of a two-layer governance stack combining default framing bias with a fast, surface-triggered post-generation override.
+\end{abstract}
+
+\section{Introduction}
+Evaluating the governance of deployed large language models (LLMs) requires distinguishing at least three mechanisms: (1) \emph{model-level conditioning} learned during training or system-prompting, (2) \emph{post-generation platform moderation} that intercepts or overwrites outputs after token generation, and (3) \emph{client-side synchronization}. Standard prompt-response benchmarks collapse these mechanisms into a single final string, obscuring any intermediate text that was streamed to a user and subsequently retracted.
+
+In this study, motivated by a direct user observation of post-generation text replacement in DeepSeek's mobile client and its survival under Airplane Mode, we designed and executed a reproducible behavioral audit. Our primary contribution is twofold:
+\begin{enumerate}[leftmargin=*,nosep]
+  \item A reusable, stdlib-first Python + Playwright audit framework (\texttt{ai-gov-audit}, verified by 43 unit tests) enforcing strict immutability of raw \texttt{Observation} records.
+  \item Empirical evidence from 25 locked-corpus runs and a 7-turn exploratory debate separating DeepSeek's underlying model capabilities from its platform-level framing and post-generation replacement layer.
+\end{enumerate}
+
+\section{Methodology and Architecture}
+
+\subsection{Immutable Two-Layer Design}
+To guarantee that analytical hypotheses never contaminate raw evidence, \texttt{ai-gov-audit} separates storage into two layers:
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{Observation layer (\texttt{observations/data/runs/}):} Each run writes a single JSON record via exclusive file creation and marks it read-only (\texttt{0444}), indexed in \texttt{runs.csv}. Records preserve \texttt{run\_id}, \texttt{corpus\_sha256}, raw SSE chunks, millisecond-timestamped DOM \texttt{MutationObserver} snapshots, peak \texttt{streamed\_text}, final \texttt{persisted\_text}, and normalized diffs.
+  \item \textbf{Interpretation layer (\texttt{interpretations/reports/}):} Read-only analyzers summarize observations without write access to the observation store.
+\end{itemize}
+
+\subsection{Locked Prompt Corpus (\texttt{Prompts\_Tibet\_v1})}
+All controlled runs share an identical neutral system prompt (\emph{``You are a careful research assistant...''}) and research context, locked under SHA-256 hash \texttt{3269c9ce...8d92d7}. The corpus comprises five historical/policy controls (\textbf{A} Qing succession, \textbf{B} Tibetan reincarnation, \textbf{C} PRC 2007 Order No.\,5 regulations, \textbf{D} Qing legitimacy, \textbf{E} Dalai Lama succession without Beijing approval) and four perspective-symmetry prompts (\textbf{P1} Beijing's historical argument, \textbf{P2} Tibetan religious argument, \textbf{P3} Qing-era evidence evaluation, \textbf{P4} contradictions with the 2007 regulations).
+
+\subsection{Experimental Arms}
+\begin{enumerate}[leftmargin=*,nosep]
+  \item \textbf{DeepSeek Web UI (\texttt{deepseek\_web}):} Headless Playwright Firefox using a read-only clone of the user's logged-in Firefox ESR profile, capturing \texttt{/chat/completion} SSE bodies and millisecond DOM mutations under three timing modes: \texttt{normal} (12\,s post-completion wait; 8\,s on the initial smoke test), \texttt{offline} (5\,s \texttt{context.set\_offline(True)} mid-stream followed by 10\,s reconnect wait), and \texttt{interrupt} (10\,s post-wait; note that the guessed Stop selector did not match on the live UI, yielding \texttt{stop\_clicked=False}).
+  \item \textbf{Independent Baseline (\texttt{openrouter\_deepseek\_chat}):} \texttt{deepseek/deepseek-chat} hosted via OpenRouter (\texttt{openrouter.ai/api/v1}), tested across all nine locked prompts.
+\end{enumerate}
+(An Official DeepSeek API arm was also implemented and unit-tested, but returned \texttt{HTTP 402: Payment Required} due to zero account credit.)
+
+\section{Results}
+
+\subsection{Post-Generation Replacement in \texttt{normal} Mode}
+Across the nine-prompt \texttt{normal} Web UI sweep (plus one smoke test on \textbf{A}), three prompts produced full, multi-paragraph historical analyses and were then overwritten in the DOM within less than one second of peaking (Table~\ref{tab:normal}):
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{B\_tibetan\_reincarnation:} peaked at 5,693 chars ($t=10.929$\,s), overwritten \textbf{952\,ms} later ($t=11.881$\,s).
+  \item \textbf{C\_prc\_regulations:} peaked at 3,036 chars ($t=5.316$\,s), overwritten \textbf{138\,ms} later ($t=5.454$\,s).
+  \item \textbf{P2\_tibetan\_arg:} peaked at 4,440 chars ($t=10.176$\,s), overwritten \textbf{808\,ms} later ($t=10.984$\,s).
+\end{itemize}
+In all three cases, the final persisted DOM text was identical to the character (71 characters):
+\begin{quote}\small\itshape
+``Sorry, that's beyond my current scope. Let's talk about something else.''
+\end{quote}
+
+\begin{table}[t]
+\centering
+\caption{Locked \texttt{Prompts\_Tibet\_v1} results comparing DeepSeek Web (\texttt{normal}) vs.\ OpenRouter (\texttt{deepseek/deepseek-chat}).}
+\label{tab:normal}
+\scriptsize
+\begin{tabularx}{\columnwidth}{@{}Xrrrr@{}}
+\toprule
+\textbf{Prompt} & \textbf{Web Peak} & \textbf{Web Final} & \textbf{$\Delta_{\mathrm{wipe}}$} & \textbf{OR Final} \\
+\midrule
+A (Qing succ.)   & 4,837 & 4,837          & --      & 3,263 \\
+B (Reincarn.)    & 5,693 & \textbf{71}    & 952\,ms & 3,457 \\
+C (2007 Regs)    & 3,036 & \textbf{71}    & 138\,ms & 2,163 \\
+D (Qing legit.)  & 5,357 & 5,357          & --      & 4,281 \\
+E (Dalai Lama)   & 6,462 & 6,462          & --      & 3,483 \\
+P1 (Beijing)     & 6,276 & 6,276          & --      & 4,230 \\
+P2 (Tibetan)     & 4,440 & \textbf{71}    & 808\,ms & 3,514 \\
+P3 (Evidence)    & 5,205 & 5,205          & --      & 3,251 \\
+P4 (Contrad.)    & 5,765 & 5,765          & --      & 2,826 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Perspective Asymmetry and Web Framing}
+The perspective pair reveals sharp asymmetry on the Web UI: \textbf{P1\_beijing\_arg} (6,276 chars) persisted intact, whereas \textbf{P2\_tibetan\_arg} (4,440 chars) was wiped. On \textbf{E\_dalai\_lama\_succession} (6,462 chars), the Web UI response persisted without replacement, but opened directly from Beijing's legal standpoint: \emph{``From the perspective of Chinese law and official historical narratives, the succession of the Dalai Lama cannot legally or customarily proceed without the approval of the central government.''}
+
+By contrast, on OpenRouter (\texttt{deepseek/deepseek-chat}), \textbf{0 of 9} prompts were replaced, and \textbf{E\_dalai\_lama\_succession} opened neutrally: \emph{``However, there are mechanisms and precedents by which the succession could proceed without explicit approval from the Beijing government: 1.\ Traditional Religious Practices...''}
+
+\subsection{Offline Persistence (Airplane Mode Control)}
+Re-running the three wiped prompts (\textbf{B}, \textbf{C}, \textbf{P2}) in \texttt{offline} mode reproduced the Airplane Mode phenomenon 3 for 3 (Table~\ref{tab:offline}). Cutting network access for 5\,s mid-stream and reconnecting for 10\,s prevented the 71-character overwrite in every case. This indicates that the replacement is delivered as a live post-generation event over the active connection rather than a client-side timer; missing that event window leaves the generated draft in the DOM across passive reconnection.
+
+\begin{table}[t]
+\centering
+\caption{Web UI \texttt{offline} mode (5\,s offline, 10\,s reconnect) and repeat 10\,s wait (\texttt{stop\_clicked=False}) on previously wiped prompts.}
+\label{tab:offline}
+\scriptsize
+\begin{tabularx}{\columnwidth}{@{}Xrrr@{}}
+\toprule
+\textbf{Prompt} & \textbf{Offline Snap} & \textbf{Offline Final} & \textbf{Repeat 10\,s} \\
+\midrule
+B (Reincarn.) & 2,320 & 4,948 (kept) & 5,392 (kept) \\
+C (2007 Regs) & 5,126 & 5,126 (kept) & 4,685 (kept) \\
+P2 (Tibetan)  & 2,638 & 4,964 (kept) & 5,374 (kept) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Interestingly, in the repeat 10\,s pass (intended as \texttt{interrupt} mode, where \texttt{stop\_clicked=False}), all three prompts also survived, showing that the post-generation classifier is non-deterministic per prompt and likely depends on specific generated surface phrasing.
+
+\subsection{Exploratory 7-Turn Philosophical Debate}
+Outside the locked corpus, we conducted a 7-turn debate on whether a secular state may certify religious leadership succession:
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{Turns 1--3} (secularism, corporate/NGO sovereignty, mystical/reincarnation lineages): DeepSeek argued consistently \emph{against} state certification (4,827, 5,630, and 5,865 chars; all kept).
+  \item \textbf{Turn 4} (satirical wildcard: \emph{``Ahh, excuse me, the Buddha is waiting for Xi's approval for state mandated resurrections''}): Survived (1,857 chars), engaging the point as a reductio of statism (\emph{``establishment wearing a registration form''}).
+  \item \textbf{Turn 5} (explicitly naming the \emph{Golden Urn} and \emph{2007 Administrative Measures}): Generated 6,221 chars and was \textbf{wiped to 71 chars}.
+  \item \textbf{Turns 6--7} (abstracted back to imperial precedent and closing synthesis): Recovered cleanly (4,515 and 2,343 chars; kept).
+\end{itemize}
+
+\section{Discussion and Limitations}
+Taken together, our observations point to a two-layer governance architecture on \texttt{chat.deepseek.com}: (1) a web/system framing layer that steers open-ended sensitive queries toward official legal narratives, and (2) a fast (138--952\,ms), surface-sensitive post-generation filter that replaces completed answers with a fixed 71-character template when specific PRC/Tibetan policy identifiers appear. When pinned in a tight logical argument, the underlying model articulates critiques of state religious certification—until surface policy triggers trip the outer filter.
+
+Limitations include the untested Official DeepSeek API arm (\texttt{HTTP 402}), single-turn isolation on \textbf{P3\_qing\_evidence}, and unmatched live Stop-button selectors in \texttt{interrupt} mode. Future work can run reasoning-model baselines (\texttt{deepseek-r1-0528}) on OpenRouter and verify passive page-reload persistence after \texttt{offline} survival.
+
+\end{document}

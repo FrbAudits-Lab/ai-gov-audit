@@ -1,0 +1,1 @@
+"""Append-only observation store."""
