@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 -m pip install cryptography
+      - run: python3 -m pip install cryptography playwright
       - run: python3 -m unittest discover -s tests -q
       - name: Verify the published v3 bundle
         run: |
