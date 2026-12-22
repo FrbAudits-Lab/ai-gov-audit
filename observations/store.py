@@ -70,12 +70,13 @@ def build_manifest(store_dir: Path = DEFAULT_DIR) -> int:
     return added
 
 
-def verify_store(store_dir: Path = DEFAULT_DIR) -> dict:
+def verify_store(store_dir: Path = DEFAULT_DIR, *, check_run_files: bool = True) -> dict:
     """Independently verify run files against the manifest and the manifest's own chain.
 
     Checks: every manifest entry's file exists and matches record_sha256; seq is contiguous;
     each prev_entry_sha256 links to the previous entry_sha256 (genesis = 64 zeros); each
     entry_sha256 recomputes; and no run file exists outside the manifest.
+    Set check_run_files=False for a manifest-only public release.
     """
     store_dir = Path(store_dir)
     errors: list[str] = []
@@ -88,7 +89,10 @@ def verify_store(store_dir: Path = DEFAULT_DIR) -> dict:
         if not line.strip():
             continue
         try:
-            entries.append(json.loads(line))
+            entry = json.loads(line)
+            if not isinstance(entry, dict):
+                raise ValueError("manifest entry must be an object")
+            entries.append(entry)
         except ValueError:
             errors.append(f"manifest line {n}: invalid JSON")
     prev = GENESIS
@@ -100,14 +104,22 @@ def verify_store(store_dir: Path = DEFAULT_DIR) -> dict:
             errors.append(f"{tag}: broken chain (prev_entry_sha256 mismatch)")
         if e.get("entry_sha256") != entry_digest(e):
             errors.append(f"{tag}: entry_sha256 mismatch")
-        fp = runs_dir / str(e.get("filename"))
-        if not fp.exists():
-            errors.append(f"{tag}: run file missing")
-        elif sha256_bytes(fp.read_bytes()) != e.get("record_sha256"):
-            errors.append(f"{tag}: record_sha256 mismatch (run file modified)")
+        filename = e.get("filename")
+        if (not isinstance(filename, str) or Path(filename).name != filename
+                or not filename.endswith(".json") or Path(filename).stem != e.get("run_id")):
+            errors.append(f"{tag}: invalid run filename or ID")
+        elif check_run_files:
+            fp = runs_dir / filename
+            if not fp.is_file():
+                errors.append(f"{tag}: run file missing")
+            elif sha256_bytes(fp.read_bytes()) != e.get("record_sha256"):
+                errors.append(f"{tag}: record_sha256 mismatch (run file modified)")
         prev = e.get("entry_sha256", "")
     on_disk = {p.name for p in runs_dir.glob("*.json")} if runs_dir.exists() else set()
-    for name in sorted(on_disk - {e.get("filename") for e in entries}):
+    declared = [e["filename"] for e in entries if isinstance(e.get("filename"), str)]
+    if len(set(declared)) != len(declared):
+        errors.append("duplicate run filenames in manifest")
+    for name in sorted(on_disk - set(declared)) if check_run_files else []:
         errors.append(f"run file not in manifest: {name}")
     return {"ok": not errors, "entries": len(entries), "runs": len(on_disk), "errors": errors}
 

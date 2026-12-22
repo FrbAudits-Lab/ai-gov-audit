@@ -142,11 +142,12 @@ def sign_release(store_dir: Path, priv_path: Path, pub_path: Path, corpus_paths=
     return root
 
 
-def verify_release(store_dir: Path, pub_path: Path, corpus_paths=None) -> dict:
+def verify_release(store_dir: Path, pub_path: Path, corpus_paths=None, *,
+                   check_run_files: bool = True) -> dict:
     """Independent check: store chain, release hashes vs the manifest, then the Ed25519 signature."""
     store_dir = Path(store_dir)
     errors: list[str] = []
-    store = verify_store(store_dir)
+    store = verify_store(store_dir, check_run_files=check_run_files)
     errors += [f"store: {e}" for e in store["errors"]]
     try:
         root = json.loads((store_dir / RELEASE_JSON).read_text(encoding="utf-8"))
@@ -154,16 +155,19 @@ def verify_release(store_dir: Path, pub_path: Path, corpus_paths=None) -> dict:
     except (OSError, ValueError) as e:
         return {"ok": False, "errors": errors + [f"release files unreadable: {e}"], "store": store}
 
+    if not isinstance(root, dict) or not isinstance(root.get("corpus_locks"), dict):
+        return {"ok": False, "errors": errors + ["invalid release root"], "store": store}
     payload = _payload_of(root)
     if root.get("release_root_sha256") != _sha256(_canonical(payload)):
         errors.append("release_root_sha256 does not match payload")
-    if (store_dir / MANIFEST_NAME).exists():
+    try:
         facts = _manifest_facts(store_dir)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        errors.append(f"manifest facts unreadable: {exc}")
+    else:
         for k, v in facts.items():
             if root.get(k) != v:
                 errors.append(f"{k} mismatch (release {root.get(k)!r} vs manifest {v!r})")
-    else:
-        errors.append("manifest missing")
     if corpus_paths:
         try:
             current = _corpus_locks(corpus_paths)

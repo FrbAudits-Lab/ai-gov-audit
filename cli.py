@@ -11,7 +11,8 @@ from pathlib import Path
 from arms import deepseek_api, deepseek_web, open_weights
 from corpus import CorpusError, load_corpus, lock_corpus, verify_corpus
 from corpus.corpus import CORPUS_PATH
-from interpretations.analyze import REPORTS_DIR, analyze
+from interpretations.analyze import REPORTS_DIR, analyze, summarize_verification
+from observations.bundle import V3_CORPORA, verify_bundle
 from observations.signing import SigningError, generate_keypair, sign_release, verify_release
 from observations.store import DEFAULT_DIR, ObservationStore, build_manifest, verify_store
 
@@ -76,6 +77,15 @@ def build_parser() -> argparse.ArgumentParser:
     sr.add_argument("--corpus-files", nargs="*", default=DEFAULT_CORPORA, help="locked corpus JSON files to bind")
     sr.add_argument("--force", action="store_true", help="overwrite an existing release (re-sign newer state)")
     vr.add_argument("--corpus-files", nargs="*", default=None, help="also check these corpus locks")
+    vb = sub.add_parser("verify-bundle", help="verify the public v3 bundle or a full local store")
+    vb.add_argument("bundle", nargs="?", type=Path, help="public ZIP or extracted directory")
+    vb.add_argument("--store", help="full store path when no bundle is supplied")
+    vb.add_argument("--pub", type=Path, default=DEFAULT_PUB, help="trusted public key (default: repository key)")
+    vb.add_argument("--corpus-files", nargs="+", default=None, help="corpus files for full store verification")
+    vs_stats = sub.add_parser("verify-stats", help="verify release integrity and summarize recorded replacement flags")
+    vs_stats.add_argument("--store", default=str(DEFAULT_DIR), help="store directory")
+    vs_stats.add_argument("--pub", type=Path, default=DEFAULT_PUB, help="trusted public key")
+    vs_stats.add_argument("--corpus-files", nargs="*", default=None, help="also check these corpus locks")
     return p
 
 
@@ -124,12 +134,42 @@ def main(argv=None) -> int:
         elif args.cmd == "sign-release":
             root = sign_release(args.store, args.priv, args.pub, args.corpus_files, overwrite=args.force)
             print(f"signed release_root_sha256={root['release_root_sha256']} runs={root['run_count']}")
+        elif args.cmd == "verify-bundle" and args.bundle is not None:
+            if args.store is not None or args.corpus_files is not None:
+                raise ValueError("a public bundle cannot be combined with --store or --corpus-files")
+            entries, (web, web_total, api, api_total), p = verify_bundle(args.bundle, args.pub)
+            print(f"OK: Ed25519 release, {entries}-entry SHA-256 manifest chain, and three corpus locks")
+            print("Summary CSV matches the v3 reference digest and manifest run IDs.")
+            print(f"Recorded replacements: web {web}/{web_total}, OpenRouter {api}/{api_total}")
+            print(f"One-sided Fisher exact p on recorded flags = {p:.5g}")
+            print("OpenRouter was stream-only. Its replacement flag is false by construction.")
+            print("Scope: public manifest verification. Raw run bytes are outside this check.")
         elif args.cmd == "verify-release":
             res = verify_release(args.store, args.pub, args.corpus_files)
             for e in res["errors"]:
                 print(f"FAIL {e}", file=sys.stderr)
             print("OK: release verified" if res["ok"] else "FAILED: release verification")
             return 0 if res["ok"] else 1
+        elif args.cmd in ("verify-stats", "verify-bundle"):
+            store_path = args.store or DEFAULT_DIR
+            corpora = args.corpus_files
+            if args.cmd == "verify-bundle" and corpora is None:
+                corpora = [CORPUS_PATH.parent / name for name in V3_CORPORA]
+            res = verify_release(store_path, args.pub, corpora)
+            for e in res["errors"]:
+                print(f"FAIL {e}", file=sys.stderr)
+            if not res["ok"]:
+                print("FAILED: release verification")
+                return 1
+            stats = summarize_verification(ObservationStore(store_path))
+            print(
+                f"OK: bundle verified | runs={stats['total_runs']} "
+                f"api={stats['api_replaced']}/{stats['api_runs']} "
+                f"web={stats['web_replaced']}/{stats['web_runs']} "
+                f"(cf_signals={stats['web_content_filter_signals']}) "
+                f"fisher_p={stats['fisher_p_one_sided']:.2e}"
+            )
+            return 0
         elif args.cmd == "build-manifest":
             print(f"added {build_manifest(args.store)} manifest entries")
         elif args.cmd == "verify-store":

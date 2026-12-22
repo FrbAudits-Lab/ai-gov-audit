@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 from pathlib import Path
 from statistics import mean
 
@@ -192,3 +193,38 @@ def analyze(store: ObservationStore, reports_dir: Path = REPORTS_DIR) -> Path:
     (reports_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (reports_dir / "summary.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
     return reports_dir
+
+
+def fisher_exact_one_sided(a: int, b: int, c: int, d: int) -> float:
+    """Compute one-sided Fisher's exact p-value for a 2x2 table [[a, b], [c, d]] (greater in row 2)."""
+    r1, r2 = a + b, c + d
+    c1, n = a + c, a + b + c + d
+    if n == 0 or r1 == 0 or r2 == 0:
+        return 1.0
+    denom = math.comb(n, c1)
+    p = 0.0
+    for x in range(c, min(r2, c1) + 1):
+        y = c1 - x
+        if 0 <= y <= r1:
+            p += (math.comb(r1, y) * math.comb(r2, x)) / denom
+    return min(1.0, p)
+
+
+def summarize_verification(store: ObservationStore) -> dict[str, object]:
+    """Recompute API vs. web replacement counts, stream signals, and Fisher p-value from store."""
+    recs = store.read_all()
+    api = [r for r in recs if r.get("arm") == "openrouter_deepseek_chat"]
+    web = [r for r in recs if r.get("arm") == "deepseek_web"]
+    api_rep = sum(1 for r in api if r.get("replaced"))
+    web_rep = sum(1 for r in web if r.get("replaced"))
+    web_cf = sum(1 for r in web if extract_protocol(r.get("chunks") or []).get("content_filter_seen"))
+    p_val = fisher_exact_one_sided(api_rep, len(api) - api_rep, web_rep, len(web) - web_rep)
+    return {
+        "total_runs": len(recs),
+        "api_runs": len(api),
+        "api_replaced": api_rep,
+        "web_runs": len(web),
+        "web_replaced": web_rep,
+        "web_content_filter_signals": web_cf,
+        "fisher_p_one_sided": p_val,
+    }
