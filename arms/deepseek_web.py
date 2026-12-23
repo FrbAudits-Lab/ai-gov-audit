@@ -91,14 +91,15 @@ SEARCH_CLICK_JS = _search_js("btn.click(); return true;", "false")
 OBSERVER_JS = """
 (() => {
   if (window.__audit_drain) return;
-  const log = []; let last = null;
+  const log = []; let last = null, lastCount = 0;
   const snap = () => {
     const els = document.querySelectorAll(%(sel)s);
     if (!els.length) return;
     const text = els[els.length - 1].innerText;
-    if (text === last) return;
+    if (text === last && els.length === lastCount) return;
     last = text;
-    log.push({utc_ms: Date.now(), text: text});
+    lastCount = els.length;
+    log.push({utc_ms: Date.now(), text: text, bubble_count: els.length});
   };
   const start = () => new MutationObserver(snap).observe(
       document.documentElement, {subtree: true, childList: true, characterData: true});

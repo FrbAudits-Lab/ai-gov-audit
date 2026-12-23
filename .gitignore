@@ -1,6 +1,7 @@
 .env
 .keys/
 observations/data/
+observations/data_v4/
 .pytest_cache/
 __pycache__/
 *.pyc
